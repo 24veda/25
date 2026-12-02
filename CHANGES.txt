@@ -1,0 +1,23 @@
+GRAMSURAKSHA implementation update
+
+- Replaced Arduino firmware with Uno USB-only DHT11 + water A0 + soil A1 output.
+- Removed obsolete ESP32 sketch.
+- Added named gs_usb_bridge.py entry point and USB bridge startup script.
+- Added additive database migrations for raw ADC and raw DHT fields.
+- Added persistent calibration backend and calibrated value derivation.
+- Added 50 proposed location registry entries; unverified districts/coordinates remain null.
+- Added device assignment and alert acknowledgement APIs.
+- Added dashboard operations panel for calibration, location registry and alert history.
+- Added wiring, calibration, API and deployment documentation.
+
+Verification: see TEST_REPORT.md. Hardware and live Render deployment were not tested.
+
+
+GRAMSURAKSHA v4.2.1 homepage routing fix
+
+- Fixed GET / to serve static/index.html when present and fall back to project-root index.html.
+- Fixed GET /login to serve static/login.html when present and fall back to project-root login.html.
+- Added root-level login.html copy so deployments that do not include static/ still have a login page.
+- Added a regression test that simulates a missing static/ directory.
+
+Verification: Python compilation passed; 53 automated tests passed. This package has not yet been redeployed to Render.
