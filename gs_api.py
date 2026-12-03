@@ -18,6 +18,9 @@ gs_core.load_env()   # .env.gs / .env beside this file (real environment variabl
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")
 INTERVAL = int(os.environ.get("GS_ALERT_INTERVAL", "30"))
+READINGS_ENABLED = os.environ.get("GS_READINGS_ENABLED", "false").lower() in ("1", "true", "yes", "on")
+READINGS_INTERVAL = max(2, int(os.environ.get("GS_READINGS_INTERVAL", "5")))
+READINGS_DEVICE_ID = os.environ.get("GS_READINGS_DEVICE_ID", "GS-SIM-001")
 
 def db():
     con=gs_core.connect()
@@ -40,15 +43,46 @@ async def alert_loop():
             print("alert cycle failed:", type(e).__name__)
         await asyncio.sleep(INTERVAL)
 
+async def readings_loop():
+    sequence = 0
+    step = 0
+    print("GRAMSURAKSHA readings loop started")
+    while True:
+        con = None
+        try:
+            sequence += 1
+            step += 1
+            con = db()
+            rid, ts = gs_core.insert_generated_reading(
+                con, device_id=READINGS_DEVICE_ID, sequence=sequence, step=step
+            )
+            print(f"[READINGS] id={rid} device={READINGS_DEVICE_ID} sequence={sequence} time={ts}")
+        except Exception as e:
+            print("readings loop error:", type(e).__name__, str(e))
+        finally:
+            if con is not None:
+                con.close()
+        await asyncio.sleep(READINGS_INTERVAL)
+
+
 @asynccontextmanager
 async def lifespan(app):
     c0 = db()
     try: gs_core.bootstrap_device(c0)
     except ValueError as e: print("device bootstrap skipped:", e)
     finally: c0.close()
-    t = asyncio.create_task(alert_loop())
-    yield
-    t.cancel()
+    tasks = [asyncio.create_task(alert_loop())]
+    if READINGS_ENABLED:
+        tasks.append(asyncio.create_task(readings_loop()))
+        print("GRAMSURAKSHA readings: ENABLED")
+    else:
+        print("GRAMSURAKSHA readings: DISABLED")
+    try:
+        yield
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 app = FastAPI(title="GRAMSURAKSHA API", version="4.0", lifespan=lifespan)
 
@@ -60,232 +94,3 @@ async def bad_json(request, exc):
 def health():
     return {"service": "gramsuraksha", "version": "4.0", "time": gs_core.now_iso(),
             "alerts_mode": gs_alerts.make_sender().mode}
-
-@app.post("/api/ingest", status_code=201)
-async def ingest(request: Request, x_device_id: str = Header(""), x_device_token: str = Header("")):
-    con = db()
-    try:
-        if not gs_core.verify_device(con, x_device_id, x_device_token): raise HTTPException(401, "unknown device or bad token")
-        try: payload = await request.json()
-        except Exception: raise HTTPException(400, "body must be JSON")
-        source = payload.pop("source", "hardware") if isinstance(payload, dict) else "hardware"
-        if source not in gs_core.SOURCES: raise HTTPException(422, "source must be hardware, manual or simulation")
-        clean, errors, warnings = gs_core.validate(payload)
-        if errors: raise HTTPException(422, {"errors": errors})
-        clean = gs_features.apply_calibration(con, clean, x_device_id)
-        rid, ts = gs_core.insert_reading(con, x_device_id, clean, source)
-        return {"id": rid, "ts": ts, "warnings": warnings}
-    finally: con.close()
-
-@app.get("/api/latest")
-def latest(device: Optional[str] = None):
-    con = db()
-    try: return {"reading": gs_core.latest(con, device)}
-    finally: con.close()
-
-@app.get("/api/history")
-def history(device: Optional[str] = None, limit: int = 100):
-    con = db()
-    try: return {"readings": gs_core.history(con, device, limit)}
-    finally: con.close()
-
-@app.get("/api/devices")
-def devices():
-    con = db()
-    try: return {"devices": gs_core.devices(con)}
-    finally: con.close()
-
-@app.get("/api/weather")
-def weather(city: str = "chennai"):
-    try: return gs_core.weather(city)
-    except KeyError: raise HTTPException(404, "unknown city")
-    except Exception: raise HTTPException(502, "weather service unavailable")
-
-@app.get("/api/alerts")
-def alerts(limit: int = 10):
-    con = db()
-    try:
-        rows = con.execute("SELECT id,ts,device_id,level,message,sent,detail,ack_at,ack_by FROM gs_alerts ORDER BY id DESC LIMIT ?",
-                           (max(1, min(limit, 100)),)).fetchall()
-        return {"alerts": [dict(r) for r in rows]}
-    finally: con.close()
-
-@app.post("/api/devices/register", status_code=201)
-async def register(request: Request, x_admin_token: str = Header("")):
-    admin(x_admin_token); b = await request.json(); con = db()
-    try:
-        tok = gs_core.register_device(con, b.get("id", ""), b.get("name", ""), b.get("kind", "arduino-uno"), b.get("city", ""))
-        return {"id": b["id"], "token": tok, "note": "store this token now; it cannot be shown again"}
-    except Exception as e: raise HTTPException(400, str(e))
-    finally: con.close()
-
-@app.post("/api/alerts/recipients", status_code=201)
-async def add_recipient(request: Request, x_admin_token: str = Header("")):
-    admin(x_admin_token); b = await request.json(); con = db()
-    try:
-        gs_alerts.add_recipient(con, b.get("name", ""), b.get("channel", ""), b.get("phone", ""), bool(b.get("consent")))
-        return {"ok": True}
-    except ValueError as e: raise HTTPException(422, str(e))
-    finally: con.close()
-
-@app.post("/api/alerts/test")
-def test_alert(x_admin_token: str = Header("")):
-    admin(x_admin_token); sender = gs_alerts.make_sender(); con = db()
-    try:
-        n = 0
-        for r in con.execute("SELECT channel,phone FROM gs_recipients WHERE active=1"):
-            n += bool(sender.send(r["channel"], r["phone"], gs_alerts.build_message("test", "warning", "this is a test message")).get("ok"))
-        return {"mode": sender.mode, "delivered": n}
-    finally: con.close()
-
-
-
-@app.get("/api/calibration")
-def get_calibration(device: str):
-    con=db()
-    try: return gs_features.calibration_get(con,device)
-    finally: con.close()
-
-@app.put("/api/calibration")
-async def put_calibration(request: Request, x_admin_token: str = Header("")):
-    admin(x_admin_token)
-    try: b=await request.json()
-    except Exception: raise HTTPException(400,"body must be JSON")
-    con=db()
-    try:
-        try: return gs_features.calibration_put(con,b.get("device_id"),b.get("settings"))
-        except ValueError as e: raise HTTPException(422,str(e))
-    finally: con.close()
-
-@app.post("/api/calibration")
-async def post_calibration(request: Request, x_admin_token: str = Header("")):
-    admin(x_admin_token)
-    try: b=await request.json()
-    except Exception: raise HTTPException(400,"body must be JSON")
-    con=db()
-    try:
-        try: return gs_features.calibration_put(con,b.get("device_id"),b.get("settings"))
-        except ValueError as e: raise HTTPException(422,str(e))
-    finally: con.close()
-
-@app.delete("/api/calibration")
-def delete_calibration(device: str, x_admin_token: str = Header("")):
-    admin(x_admin_token); con=db()
-    try: gs_features.calibration_delete(con,device); return {"ok":True}
-    finally: con.close()
-
-@app.get("/api/locations")
-def get_locations():
-    con=db()
-    try: return {"locations":gs_features.locations(con)}
-    finally: con.close()
-
-@app.post("/api/locations/assign")
-async def assign_location(request: Request, x_admin_token: str = Header("")):
-    admin(x_admin_token)
-    try: b=await request.json()
-    except Exception: raise HTTPException(400,"body must be JSON")
-    con=db()
-    try:
-        try: gs_features.assign_location(con,int(b.get("location_id")),b.get("device_id"))
-        except (ValueError,TypeError) as e: raise HTTPException(422,str(e))
-        return {"ok":True}
-    finally: con.close()
-
-@app.post("/api/alerts/{alert_id}/ack")
-def acknowledge_alert(alert_id: int, x_admin_token: str = Header("")):
-    admin(x_admin_token); con=db()
-    try:
-        try: return gs_features.acknowledge(con,alert_id,"admin")
-        except ValueError as e: raise HTTPException(404,str(e))
-    finally: con.close()
-
-
-LIMIT = gs_ai.RateLimiter(20, 60)
-
-@app.get("/api/weather/all")
-def weather_all():
-    try: return gs_core.weather_all()
-    except Exception: raise HTTPException(502, "weather service unavailable")
-
-@app.get("/api/ai/status")
-def ai_status():
-    con = db()
-    try: return gs_ai.status(con=con)
-    finally: con.close()
-
-@app.get("/api/ai/providers")
-def ai_providers(x_admin_token: str = Header("")):
-    admin(x_admin_token); con = db()
-    try: return {"providers": gs_ai.providers_list(con)}
-    finally: con.close()
-
-@app.post("/api/ai/keys")
-async def ai_keys(request: Request, x_admin_token: str = Header("")):
-    if not LIMIT.allow("admin-" + (request.client.host if request.client else "?")): raise HTTPException(429, "too many requests, slow down")
-    admin(x_admin_token); b = await request.json(); con = db()
-    try:
-        gs_ai.save_provider(con, b.get("provider"), b.get("key"), b.get("model", ""), b.get("base", ""), b.get("activate", True) is not False)
-        return {"ok": True, "providers": gs_ai.providers_list(con)}
-    except ValueError as e: raise HTTPException(422, str(e))
-    finally: con.close()
-
-@app.post("/api/ai/keys/delete")
-async def ai_keys_delete(request: Request, x_admin_token: str = Header("")):
-    admin(x_admin_token); b = await request.json(); con = db()
-    try: gs_ai.remove_provider(con, b.get("provider")); return {"ok": True, "providers": gs_ai.providers_list(con)}
-    finally: con.close()
-
-@app.post("/api/ai/active")
-async def ai_active(request: Request, x_admin_token: str = Header("")):
-    admin(x_admin_token); b = await request.json(); con = db()
-    try:
-        gs_ai.set_active(con, b.get("provider")); return {"ok": True, "providers": gs_ai.providers_list(con)}
-    except ValueError as e: raise HTTPException(422, str(e))
-    finally: con.close()
-
-@app.post("/api/ai/test")
-def ai_test(request: Request, x_admin_token: str = Header("")):
-    if not LIMIT.allow("admin-" + (request.client.host if request.client else "?")): raise HTTPException(429, "too many requests, slow down")
-    admin(x_admin_token); con = db()
-    try:
-        ok, msg = gs_ai.test_provider(con); return {"ok": ok, "message": msg}
-    finally: con.close()
-
-@app.post("/api/ai/chat")
-async def ai_chat(request: Request):
-    ip = request.client.host if request.client else "?"
-    if not LIMIT.allow(ip): raise HTTPException(429, "too many requests, slow down")
-    try: b = await request.json()
-    except Exception: raise HTTPException(400, "body must be JSON")
-    try:
-        if not isinstance(b, dict): raise ValueError("JSON object expected")
-        msg = gs_ai.clean_message(b.get("message")); session = b.get("session", "")
-        if not isinstance(session, str) or not gs_ai.SESSION_RE.match(session): raise ValueError("bad session id")
-    except ValueError as e: raise HTTPException(422, str(e))
-    city = b.get("city") if b.get("city") in gs_core.CITIES else "chennai"
-    def gen():
-        con = db()
-        try:
-            for t in gs_ai.chat_stream(con, session, b.get("role", "analyst"), msg, city, b.get("client_context", ""), weather_fn=gs_core.weather_city):
-                yield "data: " + json.dumps({"t": t}) + "\n\n"
-            yield "data: " + json.dumps({"done": True}) + "\n\n"
-        finally: con.close()
-    return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
-
-@app.post("/api/ai/clear")
-async def ai_clear(request: Request):
-    try: b = await request.json()
-    except Exception: raise HTTPException(400, "body must be JSON")
-    con = db()
-    try:
-        if isinstance(b, dict) and isinstance(b.get("session"), str) and gs_ai.SESSION_RE.match(b["session"]): gs_ai.history_clear(con, b["session"])
-        return {"ok": True}
-    finally: con.close()
-
-@app.get("/")
-def index():
-    return FileResponse(os.path.join(STATIC, "index.html"))
-
-if os.path.isdir(STATIC):
-    app.mount("/", StaticFiles(directory=STATIC), name="static")
