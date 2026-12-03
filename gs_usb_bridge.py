@@ -1,60 +1,54 @@
 
 """
-GRAMSURAKSHA - Arduino Uno USB Serial Bridge
-Version: 1.0
-
-Hardware:
-    Arduino Uno R3
-    Water-level sensor -> A0
-    Soil-moisture sensor -> A1
-
-Communication:
-    USB Serial COM5
-    Baud rate: 9600
-
-Backend:
-    https://two5-3gf8.onrender.com/api/ingest
-
-DHT11 removed.
-Temperature and humidity are not sent by this bridge.
+GRAMSURAKSHA USB Serial Bridge
+Arduino Uno R3 | USB Serial | 9600 baud
 """
 
 import os
 import sys
 import json
 import time
+import argparse
 import logging
 
 import serial
 import requests
 from serial.tools import list_ports
 
+# Load project environment settings when available.
+try:
+    import gs_core
+    gs_core.load_env()
+except Exception:
+    pass
 
-# =====================================================
+
+# --------------------------------------------------
 # CONFIGURATION
-# =====================================================
+# --------------------------------------------------
 
-SERIAL_PORT = os.getenv("GS_SERIAL_PORT", "COM5")
-BAUD_RATE = int(os.getenv("GS_BAUD_RATE", "9600"))
+DEVICE_ID_DEFAULT = os.getenv("GS_DEVICE_ID", "GS-UNO-001")
+TOKEN_DEFAULT = os.getenv("GS_DEVICE_TOKEN", "")
 
-DEVICE_ID = os.getenv("GS_DEVICE_ID", "GS-UNO-001")
-DEVICE_TOKEN = os.getenv("GS_DEVICE_TOKEN", "").strip()
+PORT_DEFAULT = os.getenv(
+    "GS_COM_PORT",
+    os.getenv("GS_SERIAL_PORT", "COM5")
+)
 
-API_URL = os.getenv(
-    "GS_INGEST_URL",
-    "https://two5-3gf8.onrender.com/api/ingest"
-).strip()
+BAUD_DEFAULT = int(os.getenv("GS_BAUD_RATE", "9600"))
 
-READ_TIMEOUT = 2
-RECONNECT_DELAY = 5
-POST_TIMEOUT = 20
+API_DEFAULT = os.getenv(
+    "GS_API_URL",
+    os.getenv(
+        "GS_INGEST_URL",
+        "https://two2-2wlm.onrender.com"
+    )
+)
 
-MAX_SENSOR_VALUE = 1023
 
-
-# =====================================================
+# --------------------------------------------------
 # LOGGING
-# =====================================================
+# --------------------------------------------------
 
 logging.basicConfig(
     level=logging.INFO,
@@ -64,215 +58,251 @@ logging.basicConfig(
 log = logging.info
 
 
-# =====================================================
-# CONFIGURATION VALIDATION
-# =====================================================
+# --------------------------------------------------
+# API URL
+# --------------------------------------------------
 
-def validate_config():
+def normalize_api(value):
+    value = value.strip().rstrip("/")
 
-    if not DEVICE_ID:
-        raise ValueError("GS_DEVICE_ID is missing.")
+    if not value:
+        raise ValueError("Backend URL is missing.")
 
-    if len(DEVICE_TOKEN) < 16:
-        raise ValueError(
-            "GS_DEVICE_TOKEN is missing or too short. "
-            "Use the same token configured on Render."
-        )
+    if "://" not in value:
+        value = "https://" + value
 
-    if not API_URL.startswith(("https://", "http://")):
-        raise ValueError("Invalid backend URL.")
+    if value.endswith("/api/ingest"):
+        return value
 
-    log("Device ID: %s", DEVICE_ID)
-    log("Serial port: %s", SERIAL_PORT)
-    log("Baud rate: %s", BAUD_RATE)
-    log("Backend: %s", API_URL)
+    return value + "/api/ingest"
 
 
-# =====================================================
+# --------------------------------------------------
 # SERIAL PORT DISCOVERY
-# =====================================================
+# --------------------------------------------------
 
 def show_ports():
+    ports = list(list_ports.comports())
 
     log("Available serial ports:")
 
-    ports = list_ports.comports()
-
     if not ports:
-        log("No serial devices detected.")
+        log("No serial ports detected.")
+        return
 
     for port in ports:
-        log("%s - %s", port.device, port.description)
+        log("%s | %s", port.device, port.description)
 
 
-# =====================================================
-# CONNECT TO ARDUINO UNO
-# =====================================================
+# --------------------------------------------------
+# VALIDATE SETTINGS
+# --------------------------------------------------
 
-def connect_arduino():
+def validate_config(args):
+
+    if not args.device:
+        raise ValueError("Device ID is missing.")
+
+    if len(args.token) < 16:
+        raise ValueError(
+            "Device token is missing or too short. "
+            "Use the registered device token from GRAMSURAKSHA."
+        )
+
+    if not args.port:
+        raise ValueError("Arduino COM port is missing.")
+
+    if args.baud <= 0:
+        raise ValueError("Invalid baud rate.")
+
+    args.api = normalize_api(args.api)
+
+    log("Device ID: %s", args.device)
+    log("Serial port: %s", args.port)
+    log("Baud rate: %s", args.baud)
+    log("Backend: %s", args.api)
+
+
+# --------------------------------------------------
+# CONNECT TO ARDUINO
+# --------------------------------------------------
+
+def connect_arduino(port, baud):
 
     while True:
-
         try:
-
-            log("Connecting to Arduino on %s...", SERIAL_PORT)
+            log("Connecting to Arduino on %s...", port)
 
             connection = serial.Serial(
-                port=SERIAL_PORT,
-                baudrate=BAUD_RATE,
-                timeout=READ_TIMEOUT
+                port=port,
+                baudrate=baud,
+                timeout=3
             )
 
-            # Arduino Uno may reset when serial opens.
+            # Arduino Uno resets when serial opens.
             time.sleep(2)
-
             connection.reset_input_buffer()
 
             log("Arduino USB connection established.")
 
             return connection
 
-        except serial.SerialException as error:
+        except (serial.SerialException, OSError) as error:
 
             log("USB connection failed: %s", error)
-
             show_ports()
 
-            time.sleep(RECONNECT_DELAY)
+            time.sleep(5)
 
 
-# =====================================================
-# PARSE AND VALIDATE ARDUINO JSON
-# =====================================================
+# --------------------------------------------------
+# VALIDATE ARDUINO JSON
+# --------------------------------------------------
 
-def parse_sensor_data(raw_line):
+def parse_sensor_data(raw_line, device_id):
 
     try:
-
         data = json.loads(raw_line)
 
         if not isinstance(data, dict):
-            log("Rejected: JSON must be an object.")
             return None
 
-        if data.get("device_id") != DEVICE_ID:
+        if data.get("device_id") != device_id:
             log("Rejected: unexpected device ID.")
             return None
 
         if data.get("valid") is not True:
-            log("Rejected: sensor data marked invalid.")
+            log("Rejected: invalid sensor reading.")
             return None
 
-        required_fields = [
-            "sequence",
-            "water_raw",
-            "soil_raw"
-        ]
+        sequence = data.get("sequence")
+        water = data.get("water_raw")
+        soil = data.get("soil_raw")
 
-        for field in required_fields:
+        if isinstance(sequence, bool) or not isinstance(sequence, int):
+            return None
 
-            value = data.get(field)
+        if sequence < 0:
+            return None
 
+        # The backend requires valid raw water and soil values.
+        for name, value in (
+            ("water_raw", water),
+            ("soil_raw", soil)
+        ):
             if isinstance(value, bool) or not isinstance(value, int):
-                log("Rejected: invalid field %s", field)
+                log("Rejected: invalid %s", name)
                 return None
 
-        if not 0 <= data["water_raw"] <= MAX_SENSOR_VALUE:
-            log("Rejected: water reading outside ADC range.")
-            return None
+            if not 0 <= value <= 1023:
+                log("Rejected: %s outside ADC range", name)
+                return None
 
-        if not 0 <= data["soil_raw"] <= MAX_SENSOR_VALUE:
-            log("Rejected: soil reading outside ADC range.")
-            return None
-
-        if data["sequence"] < 0:
-            log("Rejected: invalid sequence number.")
-            return None
-
-        # Only forward the actual sensor fields.
-        return {
-            "device_id": DEVICE_ID,
-            "sequence": data["sequence"],
-            "water_raw": data["water_raw"],
-            "soil_raw": data["soil_raw"],
-            "valid": True,
-            "source": "hardware"
+        result = {
+            "device_id": device_id,
+            "sequence": sequence,
+            "water_raw": water,
+            "soil_raw": soil,
+            "valid": True
         }
 
-    except json.JSONDecodeError:
+        # Preserve DHT11 readings whenever available.
+        temperature = data.get("temperature_c")
+        humidity = data.get("humidity_pct")
 
-        log("Invalid JSON received: %s", raw_line[:150])
+        if (
+            isinstance(temperature, (int, float))
+            and not isinstance(temperature, bool)
+            and -10 <= temperature <= 60
+        ):
+            result["temperature_c"] = float(temperature)
 
+        if (
+            isinstance(humidity, (int, float))
+            and not isinstance(humidity, bool)
+            and 0 <= humidity <= 100
+        ):
+            result["humidity_pct"] = float(humidity)
+
+        return result
+
+    except (json.JSONDecodeError, TypeError, ValueError):
+        log("Invalid Arduino JSON received.")
         return None
 
 
-# =====================================================
-# SEND SENSOR DATA TO GRAMSURAKSHA
-# =====================================================
+# --------------------------------------------------
+# SEND TO GRAMSURAKSHA
+# --------------------------------------------------
 
-def send_to_backend(data):
+def send_to_backend(data, args):
 
     headers = {
         "Content-Type": "application/json",
-        "X-Device-ID": DEVICE_ID,
-        "X-Device-Token": DEVICE_TOKEN
+        "X-Device-Id": args.device,
+        "X-Device-Token": args.token
     }
 
     try:
-
         response = requests.post(
-            API_URL,
+            args.api,
             json=data,
             headers=headers,
-            timeout=POST_TIMEOUT
+            timeout=30
         )
 
         if response.status_code in (200, 201):
 
-            log("SUCCESS: Backend accepted sensor reading.")
+            log("SUCCESS: Reading accepted.")
 
             log(
-                "Sequence: %s | Water: %s | Soil: %s",
+                "Sequence=%s Water=%s Soil=%s Temp=%s Humidity=%s",
                 data["sequence"],
                 data["water_raw"],
-                data["soil_raw"]
+                data["soil_raw"],
+                data.get("temperature_c", "Unavailable"),
+                data.get("humidity_pct", "Unavailable")
             )
 
             return True
 
         log(
-            "BACKEND REJECTED: HTTP %s | %s",
+            "BACKEND ERROR: HTTP %s | %s",
             response.status_code,
-            response.text[:500]
+            response.text[:400]
         )
 
         return False
 
     except requests.RequestException as error:
 
-        log("Backend connection error: %s", error)
-
+        log("Backend connection failed: %s", error)
         return False
 
 
-# =====================================================
-# MAIN USB BRIDGE LOOP
-# =====================================================
+# --------------------------------------------------
+# MAIN USB BRIDGE
+# --------------------------------------------------
 
-def run_bridge():
+def run_bridge(args):
 
-    validate_config()
+    validate_config(args)
 
-    log("========================================")
-    log("GRAMSURAKSHA USB BRIDGE STARTED")
-    log("DHT11: REMOVED")
+    log("======================================")
+    log("GRAMSURAKSHA USB BRIDGE")
+    log("Arduino Uno R3")
     log("Water sensor: A0")
     log("Soil sensor: A1")
-    log("========================================")
+    log("DHT11: D4")
+    log("HC-05: NOT USED")
+    log("======================================")
 
     while True:
 
-        connection = connect_arduino()
+        connection = connect_arduino(
+            args.port,
+            args.baud
+        )
 
         try:
 
@@ -291,14 +321,17 @@ def run_bridge():
                 if not line:
                     continue
 
-                log("ARDUINO DATA: %s", line)
+                log("ARDUINO: %s", line)
 
-                data = parse_sensor_data(line)
+                data = parse_sensor_data(
+                    line,
+                    args.device
+                )
 
                 if data is None:
                     continue
 
-                send_to_backend(data)
+                send_to_backend(data, args)
 
         except (serial.SerialException, OSError) as error:
 
@@ -309,30 +342,57 @@ def run_bridge():
             try:
                 if connection.is_open:
                     connection.close()
-
             except Exception:
                 pass
 
-        log("Reconnecting in %s seconds...", RECONNECT_DELAY)
+        log("Reconnecting in 5 seconds...")
+        time.sleep(5)
 
-        time.sleep(RECONNECT_DELAY)
 
-
-# =====================================================
+# --------------------------------------------------
 # ENTRY POINT
-# =====================================================
+# --------------------------------------------------
 
 if __name__ == "__main__":
 
-    try:
+    parser = argparse.ArgumentParser(
+        description="GRAMSURAKSHA Arduino USB Bridge"
+    )
 
-        run_bridge()
+    parser.add_argument(
+        "--port",
+        default=PORT_DEFAULT
+    )
+
+    parser.add_argument(
+        "--baud",
+        type=int,
+        default=BAUD_DEFAULT
+    )
+
+    parser.add_argument(
+        "--device",
+        default=DEVICE_ID_DEFAULT
+    )
+
+    parser.add_argument(
+        "--token",
+        default=TOKEN_DEFAULT
+    )
+
+    parser.add_argument(
+        "--api",
+        default=API_DEFAULT
+    )
+
+    args = parser.parse_args()
+
+    try:
+        run_bridge(args)
 
     except KeyboardInterrupt:
-
-        log("GRAMSURAKSHA USB bridge stopped.")
+        log("GRAMSURAKSHA bridge stopped.")
 
     except Exception as error:
-
-        logging.exception("Fatal bridge error: %s", error)
+        logging.exception("Bridge error: %s", error)
         sys.exit(1)
