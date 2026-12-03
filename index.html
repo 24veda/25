@@ -961,7 +961,7 @@ var STATIC='Reference data: Chennai avg rain 1,298 mm (1970-2000), 2,830 mm in 2
 var cur='analyst',hist={analyst:[],risk:[],planner:[],tutor:[]},sm=null,busy=false;
 function ctx(){var s=window.GSL_snap?GSL_snap():null,l=window.GSL_last||{},h=(window.GSL_hist||[]).slice(-30),f=h.length>4?GSL.forecast(h,10,18):null,t=STATIC;
  if(s)t+='\nDepth map (terrain: '+(s.real?'real 90 m DEM elevation':'synthetic')+'): city '+s.city+', rain '+s.mm+' mm, drainage '+s.dr+'%, wade limit '+s.wade+' m. Depths: '+s.pois.map(function(p){return p.name+' '+p.d.toFixed(2)+' m ('+p.band+')'}).join('; ')+'. Route: '+s.route;
- if(l.w!==undefined)t+='\nSimulated live sensors: water '+l.w.toFixed(1)+' cm, soil '+l.soil.toFixed(0)+'%, temperature '+l.t.toFixed(1)+' C, humidity '+l.h.toFixed(0)+'%, risk index '+l.r.toFixed(0)+'/100.';
+ if(l.w!==undefined)t+='\nReadings live sensors: water '+l.w.toFixed(1)+' cm, soil '+l.soil.toFixed(0)+'%, temperature '+l.t.toFixed(1)+' C, humidity '+l.h.toFixed(0)+'%, risk index '+l.r.toFixed(0)+'/100.';
  if(f)t+='\nTrend forecast: slope '+f.slope.toFixed(2)+' cm/reading; '+(f.eta?'alert level in about '+f.eta+' readings':'no alert level expected');if(window.GS_LWTXT)t+='\n'+window.GS_LWTXT;t+='\nIMD outlook read 27 Nov 2026: isolated heavy rain likely over Tamil Nadu, Puducherry and Karaikal on 26-27 Nov; isolated to scattered rain to 2 Dec; thunderstorms and gusts 30-40 km/h 26-28 Nov.';return t}
 function offline(q){var s=window.GSL_snap?GSL_snap():null,l=q.toLowerCase();if(!s)return 'Offline fallback (rule-based, not AI): the depth map is not available.';
  var words=['hospital','air','market','school','fire','bus','power','police','rescue'];
