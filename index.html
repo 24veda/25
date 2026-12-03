@@ -523,19 +523,109 @@ function tick(){
 }
 tick();setInterval(tick,1500);
 // zones
-var Z={agri:{n:'Agricultural zone',d:'Paddy and vegetable fields. Soil moisture shows when to irrigate and when fields can take no more water.',r:[['Sensors','Capacitive soil moisture, DHT11'],['Device','Arduino Uno R3 + HC-05, Bluetooth'],['Sample soil moisture','42 %'],['Analysis','Relative moisture from two-point calibration']]},
-water:{n:'Water zone',d:'Pond, canal and storage tank. Depth and volume show how much water is held and how fast it is rising.',r:[['Sensors','HC-SR04, water-level module'],['Device','Arduino Uno R3, Bluetooth or USB'],['Sample depth','6.0 cm (tank model)'],['Analysis','Tank volume, water balance, rate of rise']]},
-home:{n:'Residential zone',d:'Houses, lanes and drains. Drainage capacity against rainfall inflow decides whether lanes stay passable.',r:[['Sensors','DHT11, drain-level check'],['Device','Arduino Uno R3 + HC-05, Bluetooth'],['Sample humidity','68 %'],['Analysis','Drainage and infiltration comparison']]},
-safe:{n:'Safety zone',d:'School, health centre and the raised shelter. These are the destinations when the route planner is run.',r:[['Sensors','Shelter-station air and gas trend'],['Device','Arduino Uno R3 + HC-05, Bluetooth'],['Sample status','Delayed reading'],['Analysis','Shortest route avoiding blocked roads']]}};
-var map={agri:'z-agri',water:'z-water',home:'z-home',safe:'z-safe'},cur='agri';
-function show(k){cur=k;var z=Z[k];$('zt').textContent=z.n;$('zd').textContent=z.d;
- $('zl').innerHTML=z.r.map(function(x){return'<dt>'+x[0]+'</dt><dd>'+x[1]+'</dd>'}).join('');
- for(var q in map){$(map[q]).setAttribute('aria-pressed',q===k);}
- Array.prototype.forEach.call($('tabs').children,function(b){b.setAttribute('aria-pressed',b.dataset.k===k)});}
-for(var k in Z){(function(k){var b=document.createElement('button');b.textContent=Z[k].n.replace(' zone','');b.dataset.k=k;b.onclick=function(){show(k)};$('tabs').appendChild(b);
- var g=$(map[k]);g.addEventListener('click',function(){show(k)});g.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();show(k)}});})(k)}
+
+var Z={
+agri:{
+n:'Agricultural zone',
+d:'Paddy and vegetable fields. Soil moisture shows when to irrigate and when fields can take no more water.',
+r:[
+['Sensors','Capacitive soil moisture, DHT11'],
+['Device','Arduino Uno R3 via USB serial'],
+['Sample soil moisture','42 %'],
+['Analysis','Relative moisture from two-point calibration']
+]
+},
+water:{
+n:'Water zone',
+d:'Pond, canal and storage tank. Depth and volume show how much water is held and how fast it is rising.',
+r:[
+['Sensors','HC-SR04, water-level module'],
+['Device','Arduino Uno R3 via USB serial'],
+['Sample depth','6.0 cm (tank model)'],
+['Analysis','Tank volume, water balance, rate of rise']
+]
+},
+home:{
+n:'Residential zone',
+d:'Houses, lanes and drains. Drainage capacity against rainfall inflow decides whether lanes stay passable.',
+r:[
+['Sensors','DHT11, drain-level check'],
+['Device','Arduino Uno R3 via USB serial'],
+['Sample humidity','68 %'],
+['Analysis','Drainage and infiltration comparison']
+]
+},
+safe:{
+n:'Safety zone',
+d:'School, health centre and the raised shelter. These are the destinations when the route planner is run.',
+r:[
+['Sensors','Shelter-station air and gas trend'],
+['Device','Arduino Uno R3 via USB serial'],
+['Sample status','Delayed reading'],
+['Analysis','Shortest route avoiding blocked roads']
+]
+}
+};
+
+var map={
+agri:'z-agri',
+water:'z-water',
+home:'z-home',
+safe:'z-safe'
+},cur='agri';
+
+function show(k){
+cur=k;
+var z=Z[k];
+
+$('zt').textContent=z.n;
+$('zd').textContent=z.d;
+
+$('zl').innerHTML=z.r.map(function(x){
+return '<dt>'+x[0]+'</dt><dd>'+x[1]+'</dd>';
+}).join('');
+
+for(var q in map){
+$(map[q]).setAttribute('aria-pressed',q===k);
+}
+
+Array.prototype.forEach.call($('tabs').children,function(b){
+b.setAttribute('aria-pressed',b.dataset.k===k);
+});
+}
+
+for(var k in Z){
+(function(k){
+var b=document.createElement('button');
+
+b.textContent=Z[k].n.replace(' zone','');
+b.dataset.k=k;
+
+b.onclick=function(){
+show(k);
+};
+
+$('tabs').appendChild(b);
+
+var g=$(map[k]);
+
+g.addEventListener('click',function(){
+show(k);
+});
+
+g.addEventListener('keydown',function(e){
+if(e.key==='Enter'||e.key===' '){
+e.preventDefault();
+show(k);
+}
+});
+
+})(k);
+}
+
 show('agri');
-})();
+}
+)();
 </script>
 <script>
 (function(){
