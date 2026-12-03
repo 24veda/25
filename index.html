@@ -262,23 +262,108 @@ nav{min-width:0;max-width:100%}select{max-width:100%}
 <p id="rt" class="note" style="margin-top:.8rem" aria-live="polite"></p>
 <ul class="poi" id="poi" aria-label="Critical points and rescue points"></ul></div></div></section>
 
-<section class="alt" id="live" aria-labelledby="h-live"><div class="wrap">
-<h2 id="h-live">Live monitoring, at a glance.</h2>
-<p style="margin-top:1rem"><span class="badge" id="srcBadge">Waiting for sensor data</span> &nbsp;Water and soil values come only from connected sensors. DHT11 demo values are clearly marked when hardware readings are unavailable.</p>
+
+<section class="alt" id="live" aria-labelledby="h-live">
+<div class="wrap">
+
+<h2 id="h-live">Readings</h2>
+
+<p style="margin-top:1rem">
+  <span class="badge" id="srcBadge">Waiting for sensor data</span>
+  &nbsp;Water and soil values come from connected sensors.
+  DHT11 demo values are clearly marked when hardware readings are unavailable.
+  Arduino Uno R3 communicates through USB serial using the authenticated PC bridge.
+</p>
+
 <div class="live">
-<div><div class="vals" aria-live="off">
-<div><b id="v-w">—</b><span>Water level, cm</span></div>
-<div><b id="v-s">—</b><span>Soil moisture, %</span></div>
-<div><b id="v-t">29.0</b><span>Temperature, °C <small id="dht-t-tag">DEMO</small></span></div>
-<div><b id="v-h">68</b><span>Humidity, % <small id="dht-h-tag">DEMO</small></span></div>
-</div><p class="note" id="sensorStatus" aria-live="polite">Waiting for actual water and soil sensor readings.</p>
-<p class="note">Last updated: <span id="sensorUpdated">No sensor reading received</span></p>
+
+<div>
+<div class="vals" aria-live="off">
+
+<div>
+<b id="v-w">—</b>
+<span>Water level, cm</span>
 </div>
-<div><div class="risk"><span class="note">Experimental risk index (demo thresholds)</span><br><b id="rk">0</b><span id="rl"> / 100</span></div>
-<p class="note" style="margin-top:.8rem">Weighted from depth, rise rate, soil moisture and assumed drainage stress. It is an index, not a probability.</p>
-<ul class="dev" id="devList"><li><span><i class="dot w"></i>Tank station</span><span>Not connected</span></li><li><span><i class="dot w"></i>Field station</span><span>Not connected</span></li><li><span><i class="dot w"></i>Shelter station</span><span>Not connected</span></li></ul></div>
-</div><div class="lgrid"><div><h3>Live graph and trend forecast</h3><div class="cv" id="lcw"><canvas id="lc"></canvas></div><p class="note" id="fc" aria-live="off"></p><p class="note" id="alNote"></p><p class="note"><span id="upd">Waiting for data</span> · refreshes every 1.5 s. Sensor readings and trend overview.</p></div>
-<div><h3>What drives the risk?</h3><div class="cv"><canvas id="rp"></canvas></div></div></div></div></section>
+
+<div>
+<b id="v-s">—</b>
+<span>Soil moisture, %</span>
+</div>
+
+<div>
+<b id="v-t">29.0</b>
+<span>Temperature, °C <small id="dht-t-tag">DEMO</small></span>
+</div>
+
+<div>
+<b id="v-h">68</b>
+<span>Humidity, % <small id="dht-h-tag">DEMO</small></span>
+</div>
+
+</div>
+
+<p class="note" id="sensorStatus" aria-live="polite">
+Waiting for actual water and soil sensor readings.
+</p>
+
+<p class="note">
+Last updated:
+<span id="sensorUpdated">No sensor reading received</span>
+</p>
+</div>
+
+<div>
+
+<div class="risk">
+<span class="note">Experimental risk index (demo thresholds)</span>
+<br>
+<b id="rk">0</b>
+<span id="rl"> / 100</span>
+</div>
+
+<p class="note" style="margin-top:.8rem">
+Weighted from depth, rise rate, soil moisture and assumed drainage stress.
+It is an index, not a probability.
+</p>
+
+<ul class="dev" id="devList">
+<li><span><i class="dot w"></i>Tank station</span><span>Not connected</span></li>
+<li><span><i class="dot w"></i>Field station</span><span>Not connected</span></li>
+<li><span><i class="dot w"></i>Shelter station</span><span>Not connected</span></li>
+</ul>
+
+</div>
+</div>
+
+<div class="lgrid">
+
+<div>
+<h3>Live graph and trend forecast</h3>
+
+<div class="cv" id="lcw">
+<canvas id="lc"></canvas>
+</div>
+
+<p class="note" id="fc" aria-live="off"></p>
+<p class="note" id="alNote"></p>
+
+<p class="note">
+<span id="upd">Waiting for data</span>
+· refreshes every 1.5 s. Sensor readings and trend overview.
+</p>
+</div>
+
+<div>
+<h3>What drives the risk?</h3>
+<div class="cv">
+<canvas id="rp"></canvas>
+</div>
+</div>
+
+</div>
+</div>
+</section>
+
 
 <section class="wrap" id="map" aria-labelledby="h-map">
 <h2 id="h-map">The village, in four zones.</h2>
